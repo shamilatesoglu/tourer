@@ -27,12 +27,16 @@ in the background, plans the tour as a series of stops, and answers questions at
   - claude: `claude -p` in stream-json mode, one process per conversation (`agent/claude.rs`).
   - codex: `codex app-server` over JSON-RPC, one thread per conversation, read-only sandbox. The
     user's MCP servers and tool-adding features are switched off per session (`agent/codex.rs`).
+  - pi: `pi --mode rpc` over JSONL, one process per conversation, read-only tools and the user's
+    MCP servers, extensions, skills and prompt templates switched off. Pi keeps its session files
+    in tourer's data folder (`pi-sessions/`), so a saved conversation is found by id before the
+    process starts and resumed by path (`agent/pi.rs`).
   - Gemini is left out for now: Gemini CLI no longer serves personal Google accounts.
   - Programs are found on PATH the way a shell finds them, including npm's `.cmd` scripts.
   - The app only depends on `agent::Event`, so a new agent only adds the code that produces events.
   - Each folder has one tour per agent.
-  - The guide's conversation is kept by the agent (claude `--resume`, codex `thread/resume`)
-    and its id saved with the tour, so it survives restarts. Each question tells the guide
+  - The guide's conversation is kept by the agent (claude `--resume`, codex `thread/resume`,
+    pi `--session <path>`) and its id saved with the tour, so it survives restarts. Each question tells the guide
     only the stops it has not seen in their current form. If a saved conversation cannot be
     continued, a new one starts and gets the whole tour. Token use and cache hits per turn go
     to the daemon log.
@@ -53,7 +57,7 @@ in the background, plans the tour as a series of stops, and answers questions at
   written with `git read-tree` and `git checkout-index` into a separate index so the repository's
   own index and work tree are not touched. The engine puts that folder in the state it sends, the
   agents work in it, and the TUI reads files from it. A new daemon deletes the checkouts no saved
-  tour ends at. The agents cannot run git, so `diff.rs` runs it and the diff goes in the planner's
+  tour ends at, and the pi session files no saved tour references. The agents cannot run git, so `diff.rs` runs it and the diff goes in the planner's
   first message and in the guide's first message (not the system prompt, which is a command-line
   argument for claude). The prompts swap the newcomer's order for a reviewer's. A tour saves the
   commits it was planned from, and each revision has its own tour per agent; the start screen
@@ -90,6 +94,9 @@ in the background, plans the tour as a series of stops, and answers questions at
 - Formatting: a small line-based markdown renderer of our own (`markdown.rs`), so we control wrapping
   and link order. Syntax highlighting uses syntect with bat's "ansi" theme (via two-face), so colors
   come from the terminal palette and work on light and dark themes.
+- Mermaid diagrams: a ```mermaid fence in a stop body or an answer is drawn as box-drawing text by
+  the `mermaid-text` crate, sized to the pane; one it cannot render, such as a fence still streaming,
+  shows as its source. The prompts ask for small flowchart and sequenceDiagram fences.
 
 ## Later
 - History tours: besides a tour of the folder as it is, a tour of how it got there. Git commits
@@ -99,7 +106,7 @@ in the background, plans the tour as a series of stops, and answers questions at
   (`--diff`) cover touring a change, but not its history.
 
 ## Running
-- `cargo run -- <folder> [--diff [REV | OLD..NEW]] [--agent claude|codex] [--model NAME] [--out tour.json] [--replan]` (needs
+- `cargo run -- <folder> [--diff [REV | OLD..NEW]] [--agent claude|codex|pi] [--model NAME] [--out tour.json] [--replan]` (needs
   the agent's CLI on PATH and logged in). `--diff`, `--agent`, `--model` and `--replan` preselect the start
   screen; the agent and model picked there are saved in `prefs.json` next to the tours.
 - Keys: `↑`/`↓` (or `Space`) step through the text, or move the code cursor; `←`/`→` change
@@ -114,5 +121,5 @@ in the background, plans the tour as a series of stops, and answers questions at
 - `cargo test` covers markdown rendering (tables, link positions), line notes in the code pane,
   smooth scrolling, the order ↓ steps through, reading git diffs and marking changed lines, what
   the start screen offers to tour, whether a diff tour's commits moved, and touring and checking
-  out the changes between two revisions (against a throwaway git repository), tour file names, decoding codex events, unseen-update tracking, and parsing of planner
+  out the changes between two revisions (against a throwaway git repository), tour file names, decoding codex events, decoding pi events, mermaid diagrams, unseen-update tracking, and parsing of planner
   lines, updates, answers and code references.

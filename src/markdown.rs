@@ -1,6 +1,8 @@
 //! A small markdown renderer for the narrative pane. It wraps text itself so it knows the
 //! exact line count, and collects code references as links in display order.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 
 use ratatui::style::{Color, Modifier, Style};
@@ -111,6 +113,15 @@ impl<'h> Renderer<'h> {
     }
 
     fn code(&mut self, lang: &str, body: &[&str], indent: &str) {
+        if lang == "mermaid"
+            && let Some(diagram) = mermaid(&body.join("\n"), self.width.saturating_sub(display_width(indent)))
+        {
+            for line in diagram.lines() {
+                self.lines.push(Line::from(format!("{indent}{line}")));
+            }
+            return;
+        }
+        // What mermaid could not render, such as a fence still streaming, shows as its source.
         let bar = Span::styled(format!("{indent}▏ "), Style::new().fg(Color::DarkGray));
         for spans in self.hl.block(lang, &body.join("\n")) {
             let mut line = vec![bar.clone()];
@@ -329,6 +340,29 @@ impl<'h> Renderer<'h> {
     }
 }
 
+thread_local! {
+    /// Rendered diagrams, keyed by source and width: the document is rebuilt every frame.
+    static DIAGRAMS: RefCell<HashMap<(String, usize), Option<String>>> = RefCell::new(HashMap::new());
+}
+
+/// A mermaid diagram as box-drawing text, or `None` when it cannot be rendered, such as while
+/// its fence is still streaming or it uses syntax mermaid does not support.
+fn mermaid(source: &str, width: usize) -> Option<String> {
+    DIAGRAMS.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() > 256 {
+            cache.clear();
+        }
+        let key = (source.to_string(), width);
+        if let Some(hit) = cache.get(&key) {
+            return hit.clone();
+        }
+        let rendered = mermaid_text::render_with_width(source, Some(width)).ok();
+        cache.insert(key, rendered.clone());
+        rendered
+    })
+}
+
 /// "12. rest" or "12) rest" → ("12.", "rest").
 fn numbered(t: &str) -> Option<(&str, &str)> {
     let digits = t.chars().take_while(char::is_ascii_digit).count();
@@ -486,5 +520,39 @@ mod tests {
     fn highlights_fenced_code() {
         let (lines, _) = render("```rust\nfn main() {}\n```", 80);
         assert_eq!(lines, vec!["▏ fn main() {}"]);
+    }
+
+    #[test]
+    fn renders_mermaid_diagrams() {
+        let (lines, _) = render("```mermaid\ngraph LR; A[Build] --> B[Deploy]\n```", 80);
+        assert!(lines.iter().any(|l| l.contains("Build")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains('┌')), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("-->")), "{lines:?}");
+    }
+
+    #[test]
+    fn keeps_links_in_order_around_mermaid() {
+        let (lines, links) = render(
+            "See [a.rs:1-2] then a diagram:\n\n```mermaid\ngraph LR; A --> B\n```\n\nand back to [b.rs:3-4].",
+            80,
+        );
+        let paths: Vec<_> = links.iter().map(|l| l.path.as_str()).collect();
+        assert_eq!(paths, ["a.rs", "b.rs"]);
+        assert!(lines.iter().any(|l| l.contains('┌')), "{lines:?}");
+    }
+
+    #[test]
+    fn shows_mermaid_source_it_cannot_render() {
+        let (lines, _) = render("```mermaid\ngraph TD\n  A[Build\n```", 80);
+        assert!(lines.iter().any(|l| l.contains("A[Build")), "{lines:?}");
+    }
+
+    #[test]
+    fn fits_mermaid_diagrams_to_the_width() {
+        let (lines, _) = render("```mermaid\ngraph LR; A --> B --> C\n```", 40);
+        assert!(lines.iter().all(|l| display_width(l) <= 40), "{lines:?}");
+        // A diagram too wide to compact still renders; the pane clips it like a long code line.
+        let (lines, _) = render("```mermaid\ngraph LR; A --> B --> C --> D --> E --> F --> G --> H --> I --> J\n```", 40);
+        assert!(lines.iter().any(|l| l.contains('│')), "{lines:?}");
     }
 }

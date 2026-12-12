@@ -3,6 +3,7 @@
 
 mod claude;
 mod codex;
+mod pi;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -21,15 +22,17 @@ pub enum Agent {
     #[default]
     Claude,
     Codex,
+    Pi,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 2] = [Agent::Claude, Agent::Codex];
+    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Pi];
 
     pub fn name(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
+            Agent::Pi => "pi",
         }
     }
 
@@ -121,6 +124,7 @@ pub struct Options<'a> {
 pub enum Session {
     Claude(claude::Session),
     Codex(codex::Session),
+    Pi(pi::Session),
 }
 
 impl Session {
@@ -134,6 +138,7 @@ impl Session {
         Ok(match agent {
             Agent::Claude => Session::Claude(claude::Session::spawn(tag, opts, tx)?),
             Agent::Codex => Session::Codex(codex::Session::spawn(tag, opts, tx)),
+            Agent::Pi => Session::Pi(pi::Session::spawn(tag, opts, tx)?),
         })
     }
 
@@ -142,6 +147,7 @@ impl Session {
         match self {
             Session::Claude(s) => s.send(text),
             Session::Codex(s) => s.send(text),
+            Session::Pi(s) => s.send(text),
         }
     }
 }

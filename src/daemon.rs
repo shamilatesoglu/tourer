@@ -292,6 +292,7 @@ pub fn run(build: String) -> Result<()> {
     std::fs::rename(&tmp, dir.join("daemon.json"))?;
     remove_old_copies(&dir, &build);
     remove_unused_checkouts(&dir);
+    remove_unused_sessions(&dir);
     eprintln!("tourer daemon {build} listening on port {port}");
 
     let daemon = Arc::new(Daemon {
@@ -337,6 +338,38 @@ fn remove_unused_checkouts(dir: &Path) {
         .filter_map(|tour| tour.diff?.to)
         .collect();
     diff::remove_checkouts(&used);
+}
+
+/// Deletes the pi session files no saved tour references: a replan orphans the previous
+/// conversation and a deleted tour leaves its files behind. The same start-up reasoning as
+/// [`remove_unused_checkouts`] applies.
+fn remove_unused_sessions(dir: &Path) {
+    let files = std::fs::read_dir(dir.join("tours")).into_iter().flatten().flatten();
+    let used: BTreeSet<String> = files
+        .filter_map(|entry| serde_json::from_slice::<Tour>(&std::fs::read(entry.path()).ok()?).ok())
+        .filter_map(|tour| tour.guide.session)
+        .collect();
+    let mut stack = vec![dir.join("pi-sessions")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            // Pi names session files `<timestamp>_<id>.jsonl`; a name without that shape is
+            // not recognisable, so the file is left alone.
+            let id = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".jsonl"))
+                .and_then(|stem| stem.rsplit_once('_').map(|(_, id)| id));
+            if id.is_some_and(|id| !used.contains(id)) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 impl Daemon {
@@ -542,6 +575,33 @@ fn watch(shared: &Shared, root: &Path, out: &Mutex<TcpStream>, connected: &Atomi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deletes_pi_sessions_no_tour_references() {
+        let dir = std::env::temp_dir().join(format!("tourer-test-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tours")).unwrap();
+        std::fs::create_dir_all(dir.join("pi-sessions").join("group")).unwrap();
+        let mut tour = Tour::default();
+        tour.guide.session = Some("kept".into());
+        std::fs::write(dir.join("tours").join("t.json"), serde_json::to_vec(&tour).unwrap()).unwrap();
+        for file in [
+            "2026-01-01T00-00-00-000Z_kept.jsonl",
+            "2026-01-01T00-00-00-000Z_gone.jsonl",
+            "mystery.jsonl",
+        ] {
+            std::fs::write(dir.join("pi-sessions").join(file), "{}").unwrap();
+        }
+        std::fs::write(dir.join("pi-sessions").join("group").join("2026-01-01T00-00-00-000Z_grouped.jsonl"), "{}").unwrap();
+
+        remove_unused_sessions(&dir);
+
+        assert!(dir.join("pi-sessions").join("2026-01-01T00-00-00-000Z_kept.jsonl").exists());
+        assert!(!dir.join("pi-sessions").join("2026-01-01T00-00-00-000Z_gone.jsonl").exists());
+        assert!(!dir.join("pi-sessions").join("group").join("2026-01-01T00-00-00-000Z_grouped.jsonl").exists());
+        assert!(dir.join("pi-sessions").join("mystery.jsonl").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn names_files_apart_for_different_revisions() {

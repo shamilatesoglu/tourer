@@ -20,6 +20,8 @@ Asking a coding agent to "explain this repo" gives you one long answer. A tour i
   ask about lines you select, and every stop and answer suggests 2–3 follow-up questions.
 - **It corrects itself.** When the guide learns something that changes an earlier stop or
   answer, it updates it, and marks the parts you have not seen yet with ✦.
+- **It draws.** Where structure or flow is clearer drawn than said, stops and answers carry
+  mermaid diagrams, drawn as text right in the tour.
 - **It is saved.** Tours and the guide's conversation survive restarts, so you can come back
   tomorrow and keep asking.
 
@@ -35,6 +37,7 @@ logged in:
 
 - [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude`)
 - [Codex](https://github.com/openai/codex) (`codex`)
+- [Pi](https://github.com/earendil-works/pi) (`pi`)
 
 The tour runs on your agent subscription or API key like any other session, and your code is
 sent to that agent's provider just as it would be if you used the agent directly.
@@ -67,7 +70,7 @@ right now.
 Options:
 
 ```
-tourer [FOLDER] [--diff [REV]] [--agent claude|codex] [--model NAME] [--replan] [--out tour.json]
+tourer [FOLDER] [--diff [REV]] [--agent claude|codex|pi] [--model NAME] [--replan] [--out tour.json]
 ```
 
 `--out` writes the whole tour, with questions and answers, as JSON when you quit.
